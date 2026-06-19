@@ -1,0 +1,24 @@
+//===- TypeKinds.def - Type Kind Definitions -------------------*- C++ -*-===//
+//
+// MiniMLIR - A Minimal MLIR Implementation for Educational Purposes
+//
+// This file defines the different type kinds for the type system.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef TYPE_KIND
+#error "Define TYPE_KIND before including this file"
+#endif
+
+TYPE_KIND(Integer)
+TYPE_KIND(Float)
+TYPE_KIND(Index)
+TYPE_KIND(None)
+TYPE_KIND(Function)
+TYPE_KIND(Tuple)
+TYPE_KIND(Vector)
+TYPE_KIND(RankedTensor)
+TYPE_KIND(UnrankedTensor)
+TYPE_KIND(MemRef)
+
+#undef TYPE_KIND

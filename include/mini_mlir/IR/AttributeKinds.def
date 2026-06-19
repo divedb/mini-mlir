@@ -1,0 +1,30 @@
+//===- AttributeKinds.def - Attribute Kind Definitions ----------*- C++ -*-===//
+//
+// MiniMLIR - A Minimal MLIR Implementation for Educational Purposes
+//
+// This file defines the different attribute kinds. It is used to generate
+// the AttributeKind enum and related code.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef ATTRIBUTE_KIND
+#error "Define ATTRIBUTE_KIND before including this file"
+#endif
+
+// Primitive Attributes
+ATTRIBUTE_KIND(Integer)
+ATTRIBUTE_KIND(Float)
+ATTRIBUTE_KIND(Bool)
+ATTRIBUTE_KIND(String)
+
+// Type Attribute
+ATTRIBUTE_KIND(Type)
+
+// Composite Attributes
+ATTRIBUTE_KIND(Array)
+ATTRIBUTE_KIND(Dictionary)
+
+// Symbol Attributes
+ATTRIBUTE_KIND(SymbolRef)
+
+#undef ATTRIBUTE_KIND
