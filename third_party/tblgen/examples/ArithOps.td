@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 // Include the MLIR OpBase definitions.
-include "../include/mlir-tblgen/OpBase.td"
+include "../../../include/mini_mlir/IR/OpBase.td"
 
 //===----------------------------------------------------------------------===//
 // Arith Dialect

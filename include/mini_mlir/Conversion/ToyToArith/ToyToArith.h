@@ -17,6 +17,13 @@ namespace mini_mlir {
 void populateToyToArithConversionPatterns(RewritePatternSet& patterns,
                                             TypeConverter& typeConverter);
 
+/// Create the Toy to Func conversion patterns.
+void populateToyToFuncConversionPatterns(RewritePatternSet& patterns,
+                                           TypeConverter& typeConverter);
+
+/// Create a ToyToArith type converter that converts tensor types to element types.
+std::unique_ptr<TypeConverter> createToyToArithTypeConverter();
+
 } // namespace mini_mlir
 
 #endif // MINI_MLIR_CONVERSION_TOYTOARITH_H

@@ -8,6 +8,7 @@
 #include "mini_mlir/IR/Types.h"
 #include "mini_mlir/IR/Context.h"
 #include "mini_mlir/IR/TypeStorage.h"
+#include "mini_mlir/Dialect/LLVM/LLVMDialect.h"
 
 #include <algorithm>
 #include <cassert>
@@ -61,6 +62,9 @@ void Type::print(raw_ostream& os) const {
       break;
     case TypeKind::MemRefType:
       cast<MemRefType>().print(os);
+      break;
+    case TypeKind::LLVMType:
+      cast<LLVMPointerType>().print(os);
       break;
   }
 }

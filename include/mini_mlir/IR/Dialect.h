@@ -12,6 +12,7 @@
 #include "mini_mlir/Support/Platform.h"
 #include "mini_mlir/Support/ADT/StringRef.h"
 #include "mini_mlir/Support/ADT/ArrayRef.h"
+#include "mini_mlir/Support/TypeID.h"
 #include "mini_mlir/IR/Type.h"
 #include "mini_mlir/IR/Attribute.h"
 #include "mini_mlir/IR/Attributes.h"
@@ -48,6 +49,9 @@ public:
   /// Get the MLIR context.
   [[nodiscard]] MLIRContext* getContext() const { return context_; }
 
+  /// Return a unique identifier for the concrete dialect type.
+  [[nodiscard]] TypeID getTypeID() const { return typeID_; }
+
   /// Parse an operation in this dialect.
   /// Returns nullptr if the operation is not recognized.
   virtual Operation* parseOperation(StringRef name,
@@ -73,9 +77,11 @@ public:
   virtual void initialize() {}
 
 protected:
-  explicit Dialect(StringRef namespace_, MLIRContext* context);
+  explicit Dialect(StringRef namespace_, MLIRContext* context,
+                   TypeID typeID = TypeID::get<Dialect>());
 
   StringRef namespace_;
+  TypeID typeID_;
   MLIRContext* context_;
 
   friend class MLIRContext;
@@ -94,13 +100,22 @@ public:
 
   /// Register a dialect with a factory function.
   void addDialect(StringRef name, DialectFactory factory) {
-    factories_[std::string(name)] = std::move(factory);
+    addDialect(TypeID::get<void>(), name, std::move(factory));
+  }
+
+  /// Register a dialect with a type ID and factory function.
+  void addDialect(TypeID typeID, StringRef name, DialectFactory factory) {
+    auto key = std::string(name);
+    auto it = factories_.find(key);
+    assert((it == factories_.end() || it->second.first == typeID) &&
+           "trying to register different dialects for the same namespace");
+    factories_[std::move(key)] = {typeID, std::move(factory)};
   }
 
   /// Register a dialect type.
   template <typename DialectT>
   void addDialect() {
-    addDialect(DialectT::getDialectNamespace(),
+    addDialect(TypeID::get<DialectT>(), DialectT::getDialectNamespace(),
                [](MLIRContext* ctx) -> std::unique_ptr<Dialect> {
                  return std::make_unique<DialectT>(ctx);
                });
@@ -115,9 +130,15 @@ public:
   std::unique_ptr<Dialect> createDialect(StringRef name, MLIRContext* ctx) const {
     auto it = factories_.find(std::string(name));
     if (it != factories_.end()) {
-      return it->second(ctx);
+      return it->second.second(ctx);
     }
     return nullptr;
+  }
+
+  /// Get the registered type ID for a dialect namespace.
+  [[nodiscard]] TypeID getDialectTypeID(StringRef name) const {
+    auto it = factories_.find(std::string(name));
+    return it != factories_.end() ? it->second.first : TypeID();
   }
 
   /// Get all registered dialect names.
@@ -130,7 +151,7 @@ public:
   }
 
 private:
-  std::unordered_map<std::string, DialectFactory> factories_;
+  std::unordered_map<std::string, std::pair<TypeID, DialectFactory>> factories_;
 };
 
 //===----------------------------------------------------------------------===//

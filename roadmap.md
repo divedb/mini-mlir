@@ -1,221 +1,150 @@
-# MiniMLIR Roadmap
+# Mini-MLIR Roadmap
 
 ## Goal
+Lower `demo1.mlir` (and eventually arbitrary programs) all the way to LLVM IR:
+```
+demo1.mlir → mini-mlir-opt → mini-mlir-translate → LLVM IR → executable
+```
 
-Parse, verify, and run this MLIR code:
+The pipeline must handle:
 
 ```mlir
-module {
-  func.func @sum_up_to(%n: i32) -> i32 {
-    %c0 = arith.constant 0 : i32
-    %c1 = arith.constant 1 : i32
-    %result = scf.for %i = %c1 to %n step %c1 iter_args(%sum = %c0) -> i32 {
-      %new_sum = arith.addi %sum, %i : i32
-      scf.yield %new_sum : i32
-    }
-    return %result : i32
-  }
-
-  func.func @main() -> i32 {
-    %c10 = arith.constant 10 : i32
-    %result = func.call @sum_up_to(%c10) : (i32) -> i32
-    vector.print %result : i32
-    return %result : i32
-  }
+func.func @main() -> i32 {
+  %c42 = arith.constant 42 : i32
+  return %c42 : i32
 }
 ```
 
 ## Current State
 
-| Area | Status |
-|------|--------|
-| `func.func` custom parser | Working |
-| `arith.addi` / `arith.muli` custom parsers | Working |
-| `func.return` custom parser | Working |
-| `arith.constant` generic format | Working (no custom syntax) |
-| `arith.subi` / `arith.divi` / `arith.cmpi` generic format | Working (no custom syntax) |
-| `func.call` with callee | Broken — `SymbolRefAttr` can't be parsed |
-| `vector.print` | Not implemented |
-| `scf.for` / `scf.yield` | Not implemented |
-| CF dialect | Exists but not registered in tool |
-| Pass infrastructure | Stubs only |
+| Dialect | Ops | Parser | Printer | Verifier |
+|---------|-----|--------|---------|----------|
+| Arith | 7 | **Missing** | Full | Full |
+| Func | 5 | Full | Full | Partial |
+| SCF | 2 | Full | Full | Minimal |
+| CF | 4 | Placeholder | **Incomplete** | Minimal |
+| Toy | 9 | Near-full | Full | Full |
+| Vector | 1 | Full | Full | Minimal |
+| Builtin | 3 | **Missing** | Full | Minimal |
 
-## Implementation Phases
+**Conversions:** SCF→CF works. Toy→Arith is a stub (zero patterns). **No MemRef or LLVM dialect exists.**
 
 ---
 
-### Phase 1 — Add SymbolRefAttr to Attribute Parser
+## Phase 1 — Serialization Foundation
 
-`func.call @callee(...)` requires `SymbolRefAttr` (`@name`) to be parseable in attribute dicts.
+Make every dialect round-trip-capable so conversion outputs can be re-parsed.
 
-**Changes:**
-- **`lib/Parser/Parser.cpp`** — `parseAttribute()`: add case for `AtIdent` token → create `SymbolRefAttr`
-- **`lib/Dialect/Func/FuncDialect.cpp`** — fix `parseOperation()` for `func.call`: use the `callee` attribute from generic format instead of ignoring it
-
-**Files:** `lib/Parser/Parser.cpp`, `lib/Dialect/Func/FuncDialect.cpp`
-**Effort:** ~15 lines, low
+- [ ] **Arith parser** — `parseOperation` for all 7 ops (`addi`, `subi`, `muli`, `divi`, `addf`, `constant`, `cmpi`). These already have printers and verifiers.
+- [ ] **Builtin parser** — `parseOperation` for `builtin.module`, `builtin.func`, `builtin.return`.
+- [ ] **CF printer/parser** — Proper block destinations and operand lists in `cf.br`/`cf.cond_br`/`cf.switch`. Fix `SwitchOp::getDefaultDest` returning nullptr.
+- [ ] **Add round-trip tests** — Parse + print + re-parse + verify all dialect ops.
 
 ---
 
-### Phase 2 — Custom Parser for `arith.constant`
+## Phase 2 — Toy → Arith Pipeline
 
-`arith.constant 42 : i32` is standard MLIR syntax. Currently only generic `arith.constant() {value = 42 : i32} : i32` is accepted.
+Complete the Toy → Arith conversion to enable running toy programs through the lowering stack.
 
-**Changes:**
-- **`lib/Parser/Parser.cpp`** — `parseCustomOperation()`: add case for `arith.constant` that parses the integer literal and optional type
-- **`lib/Dialect/Arith/ArithDialect.cpp`** — update `printOperation()` to print `arith.constant 42 : i32` form
-
-**Files:** `lib/Parser/Parser.cpp`, `lib/Dialect/Arith/ArithDialect.cpp`
-**Effort:** ~25 lines, low
+- [ ] **Implement `populateToyToArithConversionPatterns`** — Lower `toy.constant`, `toy.add`, `toy.mul`, `toy.transpose`, `toy.reshape` to `arith.*` ops.
+- [ ] **Implement `populateToyToFuncConversionPatterns`** — Lower `toy.func`/`toy.return`/`toy.generic_call` to `func.*` ops.
+- [ ] **Wire `--toy-to-arith` flag** into `mini-mlir-opt` (or a general pass pipeline mechanism).
+- [ ] **Test end-to-end**: `toy` program → `arith` + `func` → verify.
 
 ---
 
-### Phase 3 — Custom Parsers for `arith.subi`, `arith.divi`, `arith.cmpi`
+## Phase 3 — Pass Pipeline Infrastructure
 
-These are used for nontrivial arithmetic (formula computation, loop bounds). Currently only generic format works.
+Replace the single `--convert-scf-to-cf` flag with a proper pass pipeline so multiple conversions can run sequentially.
 
-**Changes:**
-- **`lib/Parser/Parser.cpp`** — `parseCustomOperation()`: add cases for `arith.subi`, `arith.divi` (same operand style as `addi`/`muli`)
-- **`lib/Parser/Parser.cpp`** — `parseCustomOperation()`: add case for `arith.cmpi` with predicate string (`"slt"`, `"eq"`, etc.)
-- **`lib/Dialect/Arith/ArithDialect.cpp`** — update `printOperation()` accordingly
-
-**Files:** `lib/Parser/Parser.cpp`, `lib/Dialect/Arith/ArithDialect.cpp`
-**Effort:** ~30 lines, low
+- [ ] **Pass pipeline CLI** — Accept `--pass-pipeline='builtin.module(func-convert-scf-to-cf,func-to-llvm)'` or similar.
+- [ ] **Pass registration** — Each conversion self-registers; `mini-mlir-opt` discovers them.
+- [ ] **IR printing between passes** — `--print-ir-before/after` for debugging.
 
 ---
 
-### Phase 4 — Structured Control Flow (SCF) Dialect
+## Phase 4 — MemRef Dialect
 
-SCF provides high-level loop and if/else constructs. Needed for `scf.for` / `scf.yield`.
+Memory operations are required for LLVM lowering (allocas, loads, stores, GEPs). Real MLIR lowers tensors → memrefs before → LLVM.
 
-**Sub-phases:**
-
-#### 4a — Dialect registration and operation classes
-
-- **`include/mini_mlir/Dialect/SCF/SCFDialect.h`** — define `SCFDialect`, plus `ForOp`, `YieldOp` operation classes with builders
-- **`lib/Dialect/SCF/SCFDialect.cpp`** — implement `parseOperation()`, `printOperation()`, `verifyOperation()`:
-  - `scf.for %i = %lb to %ub step %step iter_args(%arg = %init) -> type { ... }` — region-based loop with induction variable and iteration-carried values
-  - `scf.yield %val : type` — terminator for SCF regions
-- **`lib/Dialect/SCF/CMakeLists.txt`** — CMake target `MiniMLIRSCFDialect`
-- **`lib/Dialect/CMakeLists.txt`** — add `add_subdirectory(SCF)`
-
-**Files:** 5 new files
-**Effort:** ~350 lines, high
-
-#### 4b — Region parsing improvements
-
-`scf.for` contains a region with block arguments (induction variable, iter args). The region parser needs to handle:
-- Block argument lists after `iter_args(...)`
-- Proper nesting of regions within custom op parsers
-- Forward block references in terminator ops (the `scf.yield` must target the enclosing `scf.for`)
-
-**Changes:**
-- **`lib/Parser/Parser.cpp`** — ensure `parseCustomOperation()` can parse ops containing regions inline (like `func.func` does); add support for parsing `(...) { ... }` region syntax in generic custom ops
-
-**Files:** `lib/Parser/Parser.cpp`
-**Effort:** ~80 lines, medium
-
-#### 4c — Wire SCF into tool
-
-- **`tools/mini-mlir-opt/main.cpp`** — register `SCFDialect`
-
-**Files:** `tools/mini-mlir-opt/main.cpp`
-**Effort:** ~5 lines
+- [ ] **MemRef dialect definition** — Ops: `memref.alloca`, `memref.alloca_scope`, `memref.load`, `memref.store`, `memref.get_global`, `memref.global`. Types extend the existing `MemRefType` class.
+- [ ] **MemRef type conversion** — `TypeConverter` support converting tensor types to memref types.
+- [ ] **`--convert-arith-to-memref`** or integrate with func lowering.
+- [ ] **Tests** — Parse, verify, print MemRef ops.
 
 ---
 
-### Phase 5 — Vector Dialect (for `vector.print`)
+## Phase 5 — LLVM Dialect
 
-`vector.print` is the standard MLIR way to output values. It's a simple op with no results and one operand.
-
-**Sub-phases:**
-
-#### 5a — Dialect registration
-
-- **`include/mini_mlir/Dialect/Vector/VectorDialect.h`** — define `VectorDialect`, plus `PrintOp` operation class
-- **`lib/Dialect/Vector/VectorDialect.cpp`** — implement `parseOperation()`, `printOperation()`, `verifyOperation()`:
-  - `vector.print %val : type` — custom format with operand and optional type suffix
-- **`lib/Dialect/Vector/CMakeLists.txt`** — CMake target `MiniMLIRVectorDialect`
-- **`lib/Dialect/CMakeLists.txt`** — add `add_subdirectory(Vector)`
-
-**Files:** 5 new files
-**Effort:** ~150 lines, medium
-
-#### 5b — Wire into tool
-
-- **`tools/mini-mlir-opt/main.cpp`** — register `VectorDialect`
-- **`tools/mini-mlir-opt/CMakeLists.txt`** — link `MiniMLIRVectorDialect`
-
-**Files:** `tools/mini-mlir-opt/main.cpp`, `tools/mini-mlir-opt/CMakeLists.txt`
-**Effort:** ~5 lines
+- [ ] **LLVM dialect definition** — Ops wrapping core LLVM IR: `llvm.mlir.constant`, `llvm.alloca`, `llvm.load`, `llvm.store`, `llvm.getelementptr`, `llvm.call`, `llvm.return`, `llvm.br`, `llvm.cond_br`, `llvm.icmp`, `llvm.add`, `llvm.sub`, `llvm.mul`, `llvm.sdiv`, etc.
+- [ ] **LLVM type mapping** — `LLVMType` wrapping the full LLVM type system (`i1`, `i32`, `ptr`, `struct`, `array`, `function`).
+- [ ] **LLVM dialect parser/printer/verifier** — Full round-trip support.
 
 ---
 
-### Phase 6 — CF Dialect: wire into tool
+## Phase 6 — Func → LLVM Conversion
 
-CF dialect (`cf.br`, `cf.cond_br`) exists at the source level but isn't registered in `mini-mlir-opt`. Needed for lowering SCF→CF and for direct use.
+The core lowering pass. This is the hardest phase.
 
-**Changes:**
-- **`tools/mini-mlir-opt/main.cpp`** — register `CFDialect`
-- **`tools/mini-mlir-opt/CMakeLists.txt`** — link `MiniMLIRCFDialect`
-
-**Files:** `tools/mini-mlir-opt/main.cpp`, `tools/mini-mlir-opt/CMakeLists.txt`
-**Effort:** ~5 lines, trivial
-
----
-
-### Phase 7 — Pass Pipeline: SCF→CF Lowering
-
-To actually run the code, SCF loops must be lowered to CF branches. This requires a real pass.
-
-**Changes:**
-- **`lib/Conversion/SCFToCF/SCFToCF.cpp`** — implement `scf.for` → `cf.br`/`cf.cond_br` conversion using the existing pass infrastructure
-- **`include/mini_mlir/Conversion/SCFToCF.h`** — header
-- **`lib/Conversion/CMakeLists.txt`** — add `add_subdirectory(SCFToCF)`
-- Wire pass creation into tool or pass pipeline
-
-**Files:** ~4 files
-**Effort:** ~200 lines, high
-
----
-
-### Phase 8 — Func→LLVM Lowering (for execution)
-
-To execute the IR, `func.call` and `func.return` must be lowered to LLVM. (This is the eventual goal; for educational purposes, an interpreter-based runner would also work.)
-
-**Changes:**
-- Implement conversion patterns for `func.*` → LLVM dialect operations
-- Set up `mini-mlir-runner` tool to JIT-compile and execute
-
-**Files:** ~6 files
-**Effort:** ~400 lines, very high
+- [ ] **Func → LLVM type converter**:
+  - `IntegerType` → `!llvm.iN`
+  - `FloatType` → `!llvm.fN`
+  - `IndexType` → `!llvm.i64` (or pointer-width)
+  - `FunctionType` → `!llvm.fun` (with proper calling convention)
+  - `MemRefType` → `!llvm.ptr<struct<...>>` (or a bare pointer in the simple case)
+- [ ] **Func → LLVM op patterns**:
+  - `func.func` → `llvm.func` with converted types
+  - `func.call` → `llvm.call`
+  - `func.return` → `llvm.return`
+  - `arith.addi` → `llvm.add`
+  - `arith.constant` → `llvm.mlir.constant`
+  - `cf.br` → `llvm.br`
+  - `cf.cond_br` → `llvm.cond_br`
+  - All other arith ops → corresponding LLVM ops
+- [ ] **MemRef lowering patterns**:
+  - `memref.alloca` → `llvm.alloca`
+  - `memref.load` → `llvm.load`
+  - `memref.store` → `llvm.store`
+- [ ] **Integration test**: Lower `demo1.mlir` to LLVM dialect.
 
 ---
 
-### Phase 9 — Integration Test: demo1.mlir round-trip
+## Phase 7 — LLVM IR Emission (`mini-mlir-translate`)
 
-Once all dialects are implemented, verify the demo file parses, verifies, and prints identically.
-
-**Changes:**
-- **`test/Inputs/demo1.mlir`** — the demo file
-- **`test/Demo/demo1.test`** — lit test: `RUN: mini-mlir-opt --verify %p/../Inputs/demo1.mlir | FileCheck %p/../Inputs/demo1.mlir`
-
-**Files:** 2 new files
-**Effort:** ~5 lines, trivial
+- [ ] **Build `mini-mlir-translate`** tool (analogous to `mlir-translate`).
+- [ ] **LLVM dialect → LLVM IR text** — Walk LLVM dialect ops and emit LLVM assembly via the LLVM C API or manual string emission.
+- [ ] **Round-trip test**: LLVM dialect → LLVM IR → assemble → verify.
 
 ---
 
-## Summary
+## Phase 8 — End-to-End Execution
 
-| Phase | Description | Files | Lines | Complexity |
-|-------|-------------|-------|-------|------------|
-| P1 | SymbolRefAttr parser + func.call fix | 2 | 15 | Low |
-| P2 | `arith.constant` custom parser | 2 | 25 | Low |
-| P3 | `arith.subi`/`divi`/`cmpi` custom parsers | 2 | 30 | Low |
-| P4 | SCF dialect (`scf.for`/`scf.yield`) | 7 | 435 | High |
-| P5 | Vector dialect (`vector.print`) | 5 | 150 | Medium |
-| P6 | Wire CF dialect into tool | 2 | 5 | Trivial |
-| P7 | SCF→CF lowering pass | 4 | 200 | High |
-| P8 | Func→LLVM / runner tool | 6 | 400 | Very high |
-| P9 | Integration test | 2 | 5 | Trivial |
-| **Total** | | **~32** | **~1265** | |
+- [ ] **Integration test**: `demo1.mlir` → `mini-mlir-opt --pass-pipeline='...'` → `mini-mlir-translate --emit-llvm` → `llc` → executable.
+- [ ] **JIT runner** (optional): Use LLVM ORC JIT to execute `.mlir` directly.
+- [ ] **Benchmark** against hand-written LLVM IR for performance parity.
+
+---
+
+## Phase 9 — Advanced Features
+
+- [ ] **Canonicalization patterns** — `arith.addi(x, 0) → x`, constant folding, dead code elimination, common subexpression elimination.
+- [ ] **Op folding** — Hook up `OpFolder` with pattern infrastructure.
+- [ ] **CSE pass** — Complete the existing stub.
+- [ ] **Verifier completeness** — Fill all stub verifiers.
+- [ ] **Toy → Arith + SCF** — Lower `toy.reshape` and `toy.transpose` to SCF loops.
+- [ ] **SCF parallel loops** — `scf.parallel`, `scf.reduce`, `scf.forall`.
+- [ ] **Vector lowering** — Lower `vector.print` + unary/binary vector ops.
+- [ ] **MLIR tablegen backend** — `--gen-op-decls`/`--gen-op-defs` from `.td` files to automate op boilerplate generation.
+- [ ] **Dialect conversion framework** — Complete the existing `DialectConversion.cpp` with proper type conversion, pattern application, and legalization.
+
+---
+
+## Quick Wins (Pre-Phase 1)
+
+Small tasks that can be done independently:
+
+- [ ] `SwitchOp::getDefaultDest()` and `getCaseDest()` return correct blocks
+- [ ] `cf.br` printer prints real destination block names instead of hardcoded `^dest`
+- [ ] `cf.cond_br` printer prints true/false successor operand lists
+- [ ] Add `create()` methods to `BuiltinOps` (`ModuleOp::create`, `FuncOp::create`)
+- [ ] `CmpIOp` parser from text

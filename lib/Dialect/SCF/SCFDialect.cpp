@@ -8,7 +8,7 @@
 namespace mini_mlir {
 
 SCFDialect::SCFDialect(MLIRContext* context)
-    : Dialect(getDialectNamespace(), context) {}
+    : Dialect(getDialectNamespace(), context, TypeID::get<SCFDialect>()) {}
 
 Operation* SCFDialect::parseOperation(StringRef name,
                                        ArrayRef<Value> operands,

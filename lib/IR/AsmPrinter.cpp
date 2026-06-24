@@ -27,6 +27,23 @@ void AsmPrinter::printIndent() {
   }
 }
 
+void AsmPrinter::printAliasDefs(Module* module) {
+  // Print type aliases first
+  for (const auto& [name, type] : module->getTypeAliases()) {
+    printIndent();
+    os_ << "!" << name << " = ";
+    printType(type);
+    os_ << "\n";
+  }
+  // Then attribute aliases
+  for (const auto& [name, attr] : module->getAttributeAliases()) {
+    printIndent();
+    os_ << "#" << name << " = ";
+    printAttribute(attr);
+    os_ << "\n";
+  }
+}
+
 void AsmPrinter::printModule(Module* module) {
   if (!module) {
     os_ << "<null module>";
@@ -35,6 +52,12 @@ void AsmPrinter::printModule(Module* module) {
 
   os_ << "module {\n";
   indent();
+
+  bool hasAliases = !module->getTypeAliases().empty() ||
+                    !module->getAttributeAliases().empty();
+  if (hasAliases) {
+    printAliasDefs(module);
+  }
 
   // Get the module's body region and iterate over blocks
   Region& body = module->getBody();
@@ -62,12 +85,89 @@ void AsmPrinter::printOperation(Operation* op) {
   StringRef opName = op->getName();
 
   //===--------------------------------------------------------------------===//
+  // Custom syntax: builtin.module { ... }
+  //===--------------------------------------------------------------------===//
+  if (opName == "builtin.module") {
+    printIndent();
+    os_ << "builtin.module ";
+    if (op->getNumRegions() > 0) {
+      printRegion(&op->getRegion(0));
+    } else {
+      os_ << "{}";
+    }
+    return;
+  }
+
+  //===--------------------------------------------------------------------===//
   // Custom syntax: func.func @name(%args: types) -> results { body }
   //===--------------------------------------------------------------------===//
   if (opName == "func.func") {
     printIndent();
 
     os_ << "func.func";
+
+    // Print @name
+    Attribute symNameAttr = op->getAttribute("sym_name");
+    if (auto strAttr = symNameAttr.dyn_cast<StringAttr>()) {
+      os_ << " @" << strAttr.getValue();
+    }
+
+    // Print function signature
+    Attribute funcTypeAttr = op->getAttribute("function_type");
+    if (auto typeAttr = funcTypeAttr.dyn_cast<TypeAttr>()) {
+      if (auto fnType = typeAttr.getValue().dyn_cast<FunctionType>()) {
+        os_ << "(";
+        for (unsigned i = 0; i < fnType.getNumInputs(); ++i) {
+          if (i > 0) os_ << ", ";
+          os_ << "%arg" << i << " : ";
+          printType(fnType.getInput(i));
+        }
+        os_ << ")";
+
+        if (fnType.getNumResults() == 1) {
+          os_ << " -> ";
+          printType(fnType.getResult(0));
+        } else if (fnType.getNumResults() > 1) {
+          os_ << " -> (";
+          for (unsigned i = 0; i < fnType.getNumResults(); ++i) {
+            if (i > 0) os_ << ", ";
+            printType(fnType.getResult(i));
+          }
+          os_ << ")";
+        }
+      }
+    }
+
+    // Print remaining attributes (skip sym_name and function_type — shown above)
+    DictionaryAttr attrs = op->getAttrDictionary();
+    if (attrs.isValid()) {
+      auto values = attrs.getValues();
+      bool first = true;
+      for (size_t i = 0; i < values.size(); ++i) {
+        StringRef name = values[i].getName();
+        if (name == "sym_name" || name == "function_type") continue;
+        if (first) { os_ << " {"; first = false; }
+        else { os_ << ", "; }
+        os_ << name << " = ";
+        values[i].getValue().print(os_);
+      }
+      if (!first) os_ << "}";
+    }
+
+    // Print body region
+    if (op->getNumRegions() > 0) {
+      os_ << " ";
+      printRegion(&op->getRegion(0));
+    }
+    return;
+  }
+
+  //===--------------------------------------------------------------------===//
+  // Custom syntax: llvm.func @name(%args: types) -> results { body }
+  //===--------------------------------------------------------------------===//
+  if (opName == "llvm.func") {
+    printIndent();
+    os_ << "llvm.func";
 
     // Print @name
     Attribute symNameAttr = op->getAttribute("sym_name");

@@ -20,5 +20,6 @@ TYPE_KIND(Vector)
 TYPE_KIND(RankedTensor)
 TYPE_KIND(UnrankedTensor)
 TYPE_KIND(MemRef)
+TYPE_KIND(LLVM)
 
 #undef TYPE_KIND

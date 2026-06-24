@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace mini_mlir {
@@ -79,11 +80,16 @@ public:
   [[nodiscard]] Region* parseRegion();
 
 private:
+  class RegionParserScope;
+
   /// Get the current token.
   [[nodiscard]] const Token& getCurrentToken() const { return curToken_; }
 
   /// Advance to the next token.
-  void consumeToken() { curToken_ = lexer_.lexToken(); }
+  void consumeToken() {
+    curToken_ = lexer_.lexToken();
+    hadError_ |= lexer_.hasError();
+  }
 
   /// Advance to the next token if the current token matches.
   bool consumeIf(TokenKind kind) {
@@ -146,8 +152,8 @@ private:
   /// Parse a value identifier and return its SSA name.
   [[nodiscard]] std::string parseSSAName();
 
-  /// Parse a block label (e.g., ^bb0:).
-  [[nodiscard]] Block* parseBlockLabel();
+  /// Parse a block label reference or definition (e.g., ^bb0).
+  [[nodiscard]] Block* parseBlockLabel(bool isDefinition = false);
 
   /// Parse a block argument list.
   void parseBlockArgumentList(Block* block);
@@ -173,6 +179,42 @@ private:
   /// Parse a trailing location (e.g., loc("file.mlir":1:2)).
   void parseTrailingLocation();
 
+  /// Parse a braced region body with optional entry block arguments.
+  [[nodiscard]] std::unique_ptr<Region>
+  parseBracedRegion(const std::vector<std::string>& argNames,
+                    const std::vector<Type>& argTypes,
+                    const std::vector<SMLoc>& argLocs = {});
+
+  /// Finalize region parser state after parsing a braced region.
+  [[nodiscard]] ParseResult finalizeRegion();
+
+  /// Validate operands passed to a successor block.
+  [[nodiscard]] ParseResult validateSuccessorOperands(Operation* op,
+                                                      Block* dest,
+                                                      unsigned operandStart,
+                                                      unsigned operandCount,
+                                                      StringRef edgeName);
+
+  /// Validate control-flow successor operands in the current region.
+  [[nodiscard]] ParseResult validateRegionSuccessorOperands();
+
+  //===--------------------------------------------------------------------===//
+  // Top-Level Parsing
+  //===--------------------------------------------------------------------===//
+
+  /// Parse top-level operations and declarations into the given block.
+  [[nodiscard]] ParseResult parseTopLevel(Block* topLevelBlock,
+                                          bool stopAtRBrace = false);
+
+  /// Parse a top-level attribute alias definition (e.g., #foo = 42 : i32).
+  [[nodiscard]] ParseResult parseAttributeAliasDef();
+
+  /// Parse a top-level type alias definition (e.g., !foo = tensor<4xi32>).
+  [[nodiscard]] ParseResult parseTypeAliasDef();
+
+  /// Finalize top-level parser state after reaching the end of the file.
+  [[nodiscard]] ParseResult finalizeTopLevel();
+
   //===--------------------------------------------------------------------===//
   // Operation Parsing
   //===--------------------------------------------------------------------===//
@@ -184,9 +226,20 @@ private:
   /// Returns nullptr if the op name does not have a custom parser;
   /// the caller should fall back to the generic format.
   [[nodiscard]] Operation* parseCustomOperation(StringRef opName);
+  [[nodiscard]] Operation* parseBuiltinOperation(StringRef opName);
+  [[nodiscard]] Operation* parseFuncOperation(StringRef opName);
+  [[nodiscard]] Operation* parseArithOperation(StringRef opName);
+  [[nodiscard]] Operation* parseSCFOperation(StringRef opName);
+  [[nodiscard]] Operation* parseCFOperation(StringRef opName);
+  [[nodiscard]] Operation* parseVectorOperation(StringRef opName);
+  [[nodiscard]] Operation* parseLLVMOperation(StringRef opName);
 
   /// Parse an operation name.
   [[nodiscard]] StringRef parseOperationName();
+
+  /// Register a parsed SSA result value.
+  [[nodiscard]] ParseResult registerResultValue(const std::string& name,
+                                                Value value, SMLoc loc);
 
   //===--------------------------------------------------------------------===//
   // State
@@ -195,12 +248,33 @@ private:
   Lexer lexer_;
   Token curToken_;
   MLIRContext* context_;
+  bool hadError_ = false;
 
   // Value table: SSA name -> Value
   std::unordered_map<std::string, Value> valueTable_;
 
+  // SSA source locations.
+  std::unordered_map<std::string, SMLoc> valueDefinitionLocs_;
+  std::vector<std::pair<std::string, SMLoc>> valueUseLocs_;
+  std::vector<SMLoc> pendingResultLocs_;
+
   // Block table: block label -> Block
   std::unordered_map<std::string, Block*> blockTable_;
+
+  // Block labels that were actually defined in a region.
+  std::unordered_set<std::string> definedBlocks_;
+
+  // Top-level alias tables.
+  std::unordered_map<std::string, Attribute> attributeAliases_;
+  std::unordered_map<std::string, Type> typeAliases_;
+  std::unordered_map<std::string, SMLoc> attributeAliasLocs_;
+  std::unordered_map<std::string, SMLoc> typeAliasLocs_;
+
+  // Set by parseCustomOperation when an operation name is claimed by a custom
+  // parser. A claimed parser returning nullptr means parse failure, not
+  // "fall back to generic".
+  bool customOperationParserHandled_ = false;
+  bool parsedQuotedOperationName_ = false;
 
   // Current region being parsed
   Region* currentRegion_ = nullptr;

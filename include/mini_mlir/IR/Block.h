@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace mini_mlir {
@@ -41,6 +42,7 @@ public:
   using OpListType = std::vector<std::unique_ptr<Operation>>;
 
   Block() = default;
+  explicit Block(StringRef label) : label_(label) {}
   ~Block();
 
   // Non-copyable
@@ -141,6 +143,16 @@ public:
   [[nodiscard]] Block* getSuccessor(unsigned i) const;
 
   //===--------------------------------------------------------------------===//
+  // Label
+  //===--------------------------------------------------------------------===//
+
+  /// Set the block label (e.g., "bb0", "bb1").
+  void setLabel(StringRef label) { label_ = label.str(); }
+
+  /// Get the block label.
+  [[nodiscard]] StringRef getLabel() const { return label_; }
+
+  //===--------------------------------------------------------------------===//
   // Printing
   //===--------------------------------------------------------------------===//
 
@@ -151,6 +163,7 @@ private:
   std::vector<std::unique_ptr<BlockArgument>> arguments_;
   OpListType operations_;
   Region* parent_ = nullptr;
+  std::string label_;
 
   friend class Region;
   friend class Operation;

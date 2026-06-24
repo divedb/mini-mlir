@@ -54,6 +54,7 @@ TEST_F(DialectRegistryTest, RegisterDialect) {
 
   EXPECT_TRUE(registry.hasDialect("builtin"));
   EXPECT_EQ(registry.getRegisteredDialects().size(), 1u);
+  EXPECT_EQ(registry.getDialectTypeID("builtin"), TypeID::get<BuiltinDialect>());
 }
 
 TEST_F(DialectRegistryTest, CreateDialect) {
@@ -63,6 +64,7 @@ TEST_F(DialectRegistryTest, CreateDialect) {
   auto dialect = registry.createDialect("builtin", context_.get());
   EXPECT_TRUE(dialect != nullptr);
   EXPECT_EQ(dialect->getNamespace(), "builtin");
+  EXPECT_EQ(dialect->getTypeID(), TypeID::get<BuiltinDialect>());
 }
 
 //===----------------------------------------------------------------------===//
@@ -206,6 +208,98 @@ TEST_F(ArithDialectTest, PrintOperation) {
 
   // Cleanup
   Operation::destroy(constOp);
+}
+
+//===----------------------------------------------------------------------===//
+// Builtin Operation Tests
+//===----------------------------------------------------------------------===//
+
+class BuiltinOpsTest : public DialectTest {};
+
+TEST_F(BuiltinOpsTest, CreateModuleOp) {
+  Operation* op = Operation::create(context_.get(), "builtin.module", {}, {});
+  EXPECT_TRUE(op != nullptr);
+  EXPECT_EQ(op->getName(), "builtin.module");
+  EXPECT_EQ(op->getNumOperands(), 0u);
+  EXPECT_EQ(op->getNumResults(), 0u);
+  EXPECT_EQ(op->getNumRegions(), 0u);
+  Operation::destroy(op);
+}
+
+TEST_F(BuiltinOpsTest, CreateModuleOpWithRegion) {
+  Operation* op = Operation::create(context_.get(), "builtin.module", {}, {});
+  auto region = std::make_unique<Region>();
+  auto block = std::make_unique<Block>();
+  region->push_back(std::move(block));
+  op->addRegion(std::move(region));
+  EXPECT_EQ(op->getNumRegions(), 1u);
+  Operation::destroy(op);
+}
+
+TEST_F(BuiltinOpsTest, CreateFuncOp) {
+  IntegerType i32 = IntegerType::getI32(context_.get());
+  FunctionType funcType = FunctionType::get(context_.get(), {i32}, {i32});
+  StringAttr nameAttr = StringAttr::get(context_.get(), "test_func");
+  TypeAttr typeAttr = TypeAttr::get(context_.get(), funcType);
+
+  Operation* op = Operation::create(context_.get(), "builtin.func", {}, {},
+    {NamedAttribute("sym_name", nameAttr),
+     NamedAttribute("function_type", typeAttr)});
+
+  EXPECT_TRUE(op != nullptr);
+  EXPECT_EQ(op->getName(), "builtin.func");
+  EXPECT_TRUE(op->hasAttribute("sym_name"));
+  EXPECT_TRUE(op->hasAttribute("function_type"));
+
+  StringAttr symName = op->getAttribute("sym_name").dyn_cast<StringAttr>();
+  EXPECT_TRUE(symName.isValid());
+  EXPECT_EQ(symName.getValue(), "test_func");
+
+  // Add a region with a block with arguments
+  auto region = std::make_unique<Region>();
+  auto block = std::make_unique<Block>();
+  block->addArgument(i32);
+  region->push_back(std::move(block));
+  op->addRegion(std::move(region));
+
+  EXPECT_EQ(op->getNumRegions(), 1u);
+  EXPECT_EQ(op->getRegion(0).getEntryBlock()->getNumArguments(), 1u);
+
+  Operation::destroy(op);
+}
+
+TEST_F(BuiltinOpsTest, CreateReturnOp) {
+  IntegerType i32 = IntegerType::getI32(context_.get());
+  Operation* constOp = arith::ConstantOp::create(context_.get(), i32, 42);
+
+  Operation* retOp = Operation::create(context_.get(), "builtin.return",
+                                       {constOp->getResult(0)}, {});
+  EXPECT_TRUE(retOp != nullptr);
+  EXPECT_EQ(retOp->getName(), "builtin.return");
+  EXPECT_EQ(retOp->getNumOperands(), 1u);
+  EXPECT_EQ(retOp->getNumResults(), 0u);
+
+  Operation::destroy(retOp);
+  Operation::destroy(constOp);
+}
+
+TEST_F(BuiltinOpsTest, VerifyModuleOp) {
+  context_->registerDialect("builtin", [](MLIRContext* ctx) {
+    return std::make_unique<BuiltinDialect>(ctx);
+  });
+  context_->loadDialect("builtin");
+
+  Operation* op = Operation::create(context_.get(), "builtin.module", {}, {});
+  Dialect* dialect = context_->getLoadedDialect("builtin");
+  EXPECT_TRUE(dialect != nullptr);
+  EXPECT_TRUE(dialect->verifyOperation(op));
+  Operation::destroy(op);
+}
+
+TEST_F(BuiltinOpsTest, BuiltinOpNamesMatch) {
+  EXPECT_EQ(builtin::ModuleOp::getOperationName(), "builtin.module");
+  EXPECT_EQ(builtin::FuncOp::getOperationName(), "builtin.func");
+  EXPECT_EQ(builtin::ReturnOp::getOperationName(), "builtin.return");
 }
 
 //===----------------------------------------------------------------------===//

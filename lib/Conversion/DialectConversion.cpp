@@ -78,8 +78,10 @@ Type ConversionPatternRewriter::getOriginalBlockArgumentType(
 
 bool ConversionPattern::matchAndRewrite(Operation* op,
                                         PatternRewriter& rewriter) const {
-  // Try to cast to ConversionPatternRewriter
-  // This is a simplified implementation
+  // Try to cast to ConversionPatternRewriter  
+  if (auto* convRewriter = dynamic_cast<ConversionPatternRewriter*>(&rewriter)) {
+    return succeeded(matchAndRewrite(op, *convRewriter));
+  }
   return false;
 }
 
@@ -129,21 +131,48 @@ DialectConversionDriver::DialectConversionDriver(
     : target_(target), typeConverter_(typeConverter), patterns_(patterns),
       rewriter_(target.getContext(), &typeConverter) {}
 
-void DialectConversionDriver::computeIllegalOperations(Operation* op) {
-  illegalOps_.clear();
-
-  // Walk the operation tree
-  op->walk([&](Operation* current) {
-    if (!target_.isLegal(current)) {
-      illegalOps_.insert(current);
+LogicalResult DialectConversionDriver::convertRegion(Region& region) {
+  // Process blocks in the region
+  for (auto& blockPtr : region.getBlocks()) {
+    Block* block = blockPtr.get();
+    // Process nested regions within this block's operations first (post-order)
+    for (unsigned i = 0; i < block->getOperations().size(); ++i) {
+      auto& opPtr = block->getOperations()[i];
+      Operation* op = opPtr.get();
+      for (unsigned r = 0; r < op->getNumRegions(); ++r) {
+        convertRegion(op->getRegion(r));
+      }
+      // Now try to convert this operation
+      if (!target_.isLegal(op)) {
+        if (failed(convertOperation(op))) {
+          // Failed to convert
+        }
+      }
     }
-  });
+  }
+  return success();
 }
 
 LogicalResult DialectConversionDriver::convertOperation(Operation* op) {
+  StringRef opName = op->getName();
   // Find a matching pattern
   for (const Pattern* pattern : patterns_) {
-    // Create a pattern rewriter
+    // Skip if this pattern's root kind doesn't match the op
+    StringRef rootKind = pattern->getRootKind();
+    if (!rootKind.empty() && rootKind != opName) {
+      continue;
+    }
+
+    // Try as ConversionPattern first
+    if (auto* convPattern = dynamic_cast<const ConversionPattern*>(pattern)) {
+      ConversionPatternRewriter rewriter(op->getContext(), &typeConverter_);
+      if (succeeded(convPattern->matchAndRewrite(op, rewriter))) {
+        return success();
+      }
+      continue;
+    }
+
+    // Try as regular Pattern
     PatternRewriter rewriter(op->getContext());
     if (pattern->matchAndRewrite(op, rewriter)) {
       return success();
@@ -161,19 +190,10 @@ void DialectConversionDriver::convertBlockSignatures(Region& region) {
 }
 
 LogicalResult DialectConversionDriver::run(Operation* op) {
-  // Compute illegal operations
-  computeIllegalOperations(op);
-
-  // If no illegal operations, we're done
-  if (illegalOps_.empty()) {
-    return success();
-  }
-
-  // Try to convert each illegal operation
-  for (Operation* illegalOp : illegalOps_) {
-    if (failed(convertOperation(illegalOp))) {
-      // Conversion failed for this operation
-      // Continue with other ops in partial conversion
+  // Walk the operation tree in post-order, converting illegal ops
+  for (unsigned i = 0; i < op->getNumRegions(); ++i) {
+    if (failed(convertRegion(op->getRegion(i)))) {
+      return failure();
     }
   }
 

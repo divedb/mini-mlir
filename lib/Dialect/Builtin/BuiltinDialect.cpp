@@ -20,7 +20,27 @@ namespace mini_mlir {
 //===----------------------------------------------------------------------===//
 
 BuiltinDialect::BuiltinDialect(MLIRContext* context)
-    : Dialect(getDialectNamespace(), context) {
+    : Dialect(getDialectNamespace(), context, TypeID::get<BuiltinDialect>()) {
+}
+
+Operation* BuiltinDialect::parseOperation(StringRef name,
+                                           ArrayRef<Value> operands,
+                                           ArrayRef<Type> resultTypes,
+                                           ArrayRef<NamedAttribute> attributes) {
+  if (name == "builtin.module") {
+    auto* op = Operation::create(getContext(), name, operands, resultTypes, {});
+    auto region = std::make_unique<Region>();
+    region->push_back(new Block());
+    op->addRegion(std::move(region));
+    return op;
+  }
+
+  if (name == "builtin.func" || name == "builtin.return") {
+    std::vector<NamedAttribute> attrs(attributes.begin(), attributes.end());
+    return Operation::create(getContext(), name, operands, resultTypes, attrs);
+  }
+
+  return nullptr;
 }
 
 void BuiltinDialect::printOperation(Operation* op, raw_ostream& os) const {
@@ -121,6 +141,14 @@ bool BuiltinDialect::verifyOperation(Operation* op) const {
 // builtin::ModuleOp Implementation
 //===----------------------------------------------------------------------===//
 
+Operation* builtin::ModuleOp::create(MLIRContext* ctx) {
+  auto* op = Operation::create(ctx, getOperationName(), {}, {});
+  auto region = std::make_unique<Region>();
+  region->push_back(new Block());
+  op->addRegion(std::move(region));
+  return op;
+}
+
 Region& builtin::ModuleOp::getBody() {
   return operation_->getRegion(0);
 }
@@ -136,6 +164,22 @@ void builtin::ModuleOp::print(raw_ostream& os) const {
 //===----------------------------------------------------------------------===//
 // builtin::FuncOp Implementation
 //===----------------------------------------------------------------------===//
+
+Operation* builtin::FuncOp::create(MLIRContext* ctx, StringRef name, FunctionType type) {
+  std::vector<NamedAttribute> attrs;
+  attrs.emplace_back("sym_name", StringAttr::get(ctx, name));
+  attrs.emplace_back("function_type", TypeAttr::get(ctx, type));
+
+  auto* op = Operation::create(ctx, getOperationName(), {}, {}, attrs);
+  auto region = std::make_unique<Region>();
+  auto* entryBlock = new Block();
+  for (unsigned i = 0; i < type.getNumInputs(); ++i) {
+    entryBlock->addArgument(type.getInput(i));
+  }
+  region->push_back(entryBlock);
+  op->addRegion(std::move(region));
+  return op;
+}
 
 StringRef builtin::FuncOp::getName() const {
   StringAttr nameAttr = operation_->getAttribute("sym_name").dyn_cast<StringAttr>();
@@ -169,6 +213,10 @@ BlockArgument* builtin::FuncOp::getArgument(unsigned i) const {
 //===----------------------------------------------------------------------===//
 // builtin::ReturnOp Implementation
 //===----------------------------------------------------------------------===//
+
+Operation* builtin::ReturnOp::create(MLIRContext* ctx, ArrayRef<Value> operands) {
+  return Operation::create(ctx, getOperationName(), operands, {});
+}
 
 ArrayRef<Value> builtin::ReturnOp::getOperands() const {
   return operation_->getOperands();

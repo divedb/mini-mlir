@@ -156,6 +156,17 @@ struct UnrankedTensorTypeStorage : TypeStorageBase {
 // MemRefTypeStorage
 //===----------------------------------------------------------------------===//
 
+//===----------------------------------------------------------------------===//
+// LLVMPointerTypeStorage
+//===----------------------------------------------------------------------===//
+
+struct LLVMPointerTypeStorage : TypeStorageBase {
+  Type elementType; // invalid for opaque pointers
+
+  explicit LLVMPointerTypeStorage(Type elemType)
+      : TypeStorageBase(TypeKind::LLVMType), elementType(elemType) {}
+};
+
 struct MemRefTypeStorage : TypeStorageBase {
   unsigned rank;
   Type elementType;

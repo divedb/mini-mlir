@@ -106,6 +106,8 @@ public:
   // MemRef type storage
   TypeStorageBase* getMemRefTypeStorage(ArrayRef<int64_t> shape, Type elementType);
 
+  TypeStorageBase* getLLVMPointerTypeStorage(Type elementType);
+
   //===--------------------------------------------------------------------===//
   // Attribute Uniquing
   //===--------------------------------------------------------------------===//
@@ -210,6 +212,7 @@ private:
   std::unordered_map<uint64_t, TypeStorageBase*> rankedTensorTypes_;
   std::unordered_map<const void*, TypeStorageBase*> unrankedTensorTypes_;
   std::unordered_map<uint64_t, TypeStorageBase*> memRefTypes_;
+  std::unordered_map<const void*, TypeStorageBase*> llvmPointerTypes_;
 
   // Attribute uniquing maps
   std::unordered_map<uint64_t, AttributeStorageBase*> integerAttrs_;

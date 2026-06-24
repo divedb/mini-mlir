@@ -25,6 +25,12 @@ public:
 
   static StringRef getDialectNamespace() { return "arith"; }
 
+  /// Parse an operation in this dialect.
+  Operation* parseOperation(StringRef name,
+                            ArrayRef<Value> operands,
+                            ArrayRef<Type> resultTypes,
+                            ArrayRef<NamedAttribute> attributes) override;
+
   /// Print an operation in this dialect.
   void printOperation(Operation* op, raw_ostream& os) const override;
 

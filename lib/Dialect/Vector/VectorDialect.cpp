@@ -8,7 +8,7 @@
 namespace mini_mlir {
 
 VectorDialect::VectorDialect(MLIRContext* context)
-    : Dialect(getDialectNamespace(), context) {}
+    : Dialect(getDialectNamespace(), context, TypeID::get<VectorDialect>()) {}
 
 Operation* VectorDialect::parseOperation(StringRef name,
                                           ArrayRef<Value> operands,

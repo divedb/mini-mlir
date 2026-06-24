@@ -15,8 +15,9 @@ namespace mini_mlir {
 // Dialect Implementation
 //===----------------------------------------------------------------------===//
 
-Dialect::Dialect(StringRef namespace_, MLIRContext* context)
-    : namespace_(context->copyString(namespace_)), context_(context) {
+Dialect::Dialect(StringRef namespace_, MLIRContext* context, TypeID typeID)
+    : namespace_(context->copyString(namespace_)), typeID_(typeID),
+      context_(context) {
 }
 
 //===----------------------------------------------------------------------===//

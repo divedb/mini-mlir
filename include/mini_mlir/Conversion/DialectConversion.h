@@ -173,8 +173,14 @@ public:
       : ConversionPattern(SourceOp::getOperationName(), typeConverter, benefit) {}
 
   /// Match and rewrite the operation.
+  LogicalResult matchAndRewrite(Operation* op,
+                                ConversionPatternRewriter& rewriter) const override {
+    return matchAndRewrite(SourceOp(op), rewriter);
+  }
+
+  /// Match and rewrite the source operation.
   virtual LogicalResult matchAndRewrite(SourceOp op,
-                                        ConversionPatternRewriter& rewriter) const {
+                                         ConversionPatternRewriter& rewriter) const {
     if (failed(match(op))) {
       return failure();
     }
@@ -325,15 +331,14 @@ public:
   LogicalResult run(Operation* op);
 
 private:
-  void computeIllegalOperations(Operation* op);
   LogicalResult convertOperation(Operation* op);
+  LogicalResult convertRegion(Region& region);
   void convertBlockSignatures(Region& region);
 
   const ConversionTarget& target_;
   const TypeConverter& typeConverter_;
   std::vector<const Pattern*> patterns_;
   ConversionPatternRewriter rewriter_;
-  std::unordered_set<Operation*> illegalOps_;
 };
 
 //===----------------------------------------------------------------------===//

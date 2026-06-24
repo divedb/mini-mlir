@@ -18,7 +18,27 @@ namespace mini_mlir {
 //===----------------------------------------------------------------------===//
 
 ArithDialect::ArithDialect(MLIRContext* context)
-    : Dialect(getDialectNamespace(), context) {
+    : Dialect(getDialectNamespace(), context, TypeID::get<ArithDialect>()) {
+}
+
+Operation* ArithDialect::parseOperation(StringRef name,
+                                         ArrayRef<Value> operands,
+                                         ArrayRef<Type> resultTypes,
+                                         ArrayRef<NamedAttribute> attributes) {
+  StringRef opName = name;
+  if (opName.starts_with("arith.")) {
+    opName = opName.drop_front(6);
+  }
+
+  if (opName == "addi" || opName == "subi" || opName == "muli" ||
+      opName == "divi" || opName == "addf" || opName == "constant" ||
+      opName == "cmpi") {
+    // Convert NamedAttribute list to vector for Operation::create
+    std::vector<NamedAttribute> attrs(attributes.begin(), attributes.end());
+    return Operation::create(getContext(), name, operands, resultTypes, attrs);
+  }
+
+  return nullptr;
 }
 
 void ArithDialect::printOperation(Operation* op, raw_ostream& os) const {

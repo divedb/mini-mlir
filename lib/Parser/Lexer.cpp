@@ -69,6 +69,7 @@ Lexer::Lexer(StringRef source, MLIRContext* context)
 }
 
 void Lexer::emitError(SMLoc loc, const std::string& message) {
+  hadError_ = true;
   auto [line, col] = srcMgr_.getLineAndColumn(loc);
   std::cerr << "error: input.mlir:" << line << ":" << col << ": " << message << "\n";
 }
@@ -89,6 +90,13 @@ void Lexer::skipWhitespace() {
           return;
         }
         break;
+      case '{':
+        if (*(curPtr_ + 1) == '-' && *(curPtr_ + 2) == '#') {
+          skipFileMetadata(curPtr_);
+        } else {
+          return;
+        }
+        break;
       default:
         return;
     }
@@ -102,6 +110,20 @@ void Lexer::skipComment() {
   while (*curPtr_ && *curPtr_ != '\n') {
     ++curPtr_;
   }
+}
+
+void Lexer::skipFileMetadata(const char* metadataStart) {
+  curPtr_ += 3; // Skip "{-#".
+  while (*curPtr_) {
+    if (*curPtr_ == '#' && *(curPtr_ + 1) == '-' && *(curPtr_ + 2) == '}') {
+      curPtr_ += 3;
+      return;
+    }
+    ++curPtr_;
+  }
+
+  emitError(SMLoc::getFromPointer(metadataStart),
+            "unterminated file metadata block");
 }
 
 Token Lexer::lexToken() {

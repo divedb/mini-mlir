@@ -22,7 +22,7 @@ namespace mini_mlir {
 //===----------------------------------------------------------------------===//
 
 ToyDialect::ToyDialect(MLIRContext* context)
-    : Dialect(getDialectNamespace(), context) {
+    : Dialect(getDialectNamespace(), context, TypeID::get<ToyDialect>()) {
   // Register operations
 }
 

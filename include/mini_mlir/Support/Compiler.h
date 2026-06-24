@@ -228,17 +228,6 @@ protected:
   ~NonTransferable() = default;
 };
 
-/// Utility to get the type ID of a type
-template <typename T>
-struct TypeID {
-  using type = T;
-
-  static void* getId() {
-    static char id;
-    return &id;
-  }
-};
-
 /// Runtime type information wrapper
 class TypeInfo {
 public:
@@ -246,7 +235,8 @@ public:
 
   template <typename T>
   static TypeInfo get() {
-    return TypeInfo(TypeID<T>::getId(), typeid(T).name());
+    static char id;
+    return TypeInfo(&id, typeid(T).name());
   }
 
   void* getId() const { return id_; }

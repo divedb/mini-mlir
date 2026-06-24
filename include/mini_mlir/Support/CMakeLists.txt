@@ -4,6 +4,7 @@
 set(SUPPORT_HEADERS
   Platform.h
   Compiler.h
+  TypeID.h
 )
 
 add_library(MiniMLIRSupportHeaders INTERFACE)

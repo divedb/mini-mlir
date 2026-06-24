@@ -21,7 +21,11 @@ namespace mini_mlir {
 Module::Module(MLIRContext* ctx) : context_(ctx) {
   // Create a module operation
   moduleOp_ = Operation::create(ctx, "builtin.module", {}, {});
-  body_.push_back(new Block());
+  // Create the body region and add it to the module operation
+  auto bodyRegion = std::make_unique<Region>();
+  bodyRegion->push_back(new Block());
+  moduleOp_->addRegion(std::move(bodyRegion));
+  // body_ is now unused; access body through moduleOp_->getRegion(0)
 }
 
 Module::~Module() {
@@ -31,10 +35,11 @@ Module::~Module() {
 }
 
 Block* Module::getEntryBlock() {
-  if (body_.empty()) {
-    body_.push_back(new Block());
+  Region& body = getBody();
+  if (body.empty()) {
+    body.push_back(new Block());
   }
-  return body_.getEntryBlock();
+  return body.getEntryBlock();
 }
 
 void Module::push_back(Operation* op) {
@@ -56,9 +61,7 @@ void Module::dump() const {
 //===----------------------------------------------------------------------===//
 
 Region& ModuleOp::getBody() {
-  // TODO: Get the body region from the operation
-  static Region emptyRegion;
-  return emptyRegion;
+  return op_->getRegion(0);
 }
 
 MLIRContext* ModuleOp::getContext() const {

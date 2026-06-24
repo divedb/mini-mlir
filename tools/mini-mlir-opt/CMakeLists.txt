@@ -14,7 +14,10 @@ target_link_libraries(mini-mlir-opt PRIVATE
   MiniMLIRSCFDialect
   MiniMLIRVectorDialect
   MiniMLIRCFDialect
+  MiniMLIRLLVMDialect
   MiniMLIRConversionSCFToCF
+  MiniMLIRConversionToyToArith
+  MiniMLIRConversionFuncToLLVM
 )
 
 # Set output directory

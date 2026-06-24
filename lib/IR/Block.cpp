@@ -106,7 +106,11 @@ bool Block::isEntryBlock() const {
 }
 
 void Block::print(raw_ostream& os) const {
-  os << "^bb";
+  if (!label_.empty()) {
+    os << "^" << label_;
+  } else {
+    os << "^bb";
+  }
 
   // Print arguments
   if (!arguments_.empty()) {

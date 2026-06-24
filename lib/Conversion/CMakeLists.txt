@@ -2,6 +2,7 @@
 
 add_subdirectory(ToyToArith)
 add_subdirectory(SCFToCF)
+add_subdirectory(FuncToLLVM)
 
 add_library(MiniMLIRConversion STATIC
   DialectConversion.cpp

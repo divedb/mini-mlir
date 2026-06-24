@@ -18,7 +18,12 @@
 #include "mini_mlir/Dialect/SCF/SCFDialect.h"
 #include "mini_mlir/Dialect/Vector/VectorDialect.h"
 #include "mini_mlir/Dialect/CF/CFDialect.h"
+#include "mini_mlir/Dialect/Toy/ToyDialect.h"
+#include "mini_mlir/Dialect/LLVM/LLVMDialect.h"
 #include "mini_mlir/Conversion/SCFToCF/SCFToCF.h"
+#include "mini_mlir/Conversion/ToyToArith/ToyToArith.h"
+#include "mini_mlir/Conversion/FuncToLLVM/FuncToLLVM.h"
+#include "mini_mlir/Conversion/DialectConversion.h"
 
 #include <fstream>
 #include <iostream>
@@ -39,6 +44,8 @@ static void printHelp() {
   std::cout << "  -o <file>            Output file (default: stdout)\n";
   std::cout << "  --verify             Run the verifier before printing\n";
   std::cout << "  --convert-scf-to-cf  Convert scf.for to cf.br/cf.cond_br\n";
+  std::cout << "  --toy-to-arith      Lower Toy dialect to Arith + Func\n";
+  std::cout << "  --func-to-llvm      Lower Func/Arith/CF to LLVM dialect\n";
   std::cout << "\n";
   std::cout << "If no file is given, input is read from stdin.\n";
 }
@@ -73,6 +80,12 @@ static void registerDialects(MLIRContext& ctx) {
   ctx.registerDialect("cf", [](MLIRContext* c) {
     return std::make_unique<CFDialect>(c);
   });
+  ctx.registerDialect("toy", [](MLIRContext* c) {
+    return std::make_unique<ToyDialect>(c);
+  });
+  ctx.registerDialect("llvm", [](MLIRContext* c) {
+    return std::make_unique<LLVMDialect>(c);
+  });
 }
 
 int main(int argc, char* argv[]) {
@@ -80,6 +93,8 @@ int main(int argc, char* argv[]) {
   std::string outputFile;
   bool shouldVerify = false;
   bool convertSCFToCFFlag = false;
+  bool toyToArithFlag = false;
+  bool funcToLLVMFlag = false;
 
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
@@ -97,6 +112,14 @@ int main(int argc, char* argv[]) {
     }
     if (arg == "--convert-scf-to-cf") {
       convertSCFToCFFlag = true;
+      continue;
+    }
+    if (arg == "--toy-to-arith") {
+      toyToArithFlag = true;
+      continue;
+    }
+    if (arg == "--func-to-llvm") {
+      funcToLLVMFlag = true;
       continue;
     }
     if (arg == "-o") {
@@ -154,6 +177,46 @@ int main(int argc, char* argv[]) {
   if (convertSCFToCFFlag) {
     if (!convertSCFToCF(module.get())) {
       std::cerr << "Error: SCF to CF conversion failed\n";
+      return 1;
+    }
+  }
+
+  // Run Toy to Arith conversion if requested
+  if (toyToArithFlag) {
+    auto typeConverter = createToyToArithTypeConverter();
+
+    ConversionTarget target(&ctx);
+    target.addLegalDialect("arith");
+    target.addLegalDialect("func");
+    target.addLegalDialect("builtin");
+
+    RewritePatternSet patterns;
+    populateToyToArithConversionPatterns(patterns, *typeConverter);
+    populateToyToFuncConversionPatterns(patterns, *typeConverter);
+
+    if (failed(applyFullConversion(module->getOperation(), target,
+                                   *typeConverter, patterns))) {
+      std::cerr << "Error: Toy to Arith conversion failed\n";
+      return 1;
+    }
+  }
+
+  // Run Func/Arith/CF to LLVM conversion if requested
+  if (funcToLLVMFlag) {
+    auto typeConverter = createFuncToLLVMTypeConverter();
+
+    ConversionTarget target(&ctx);
+    target.addLegalDialect("llvm");
+    target.addLegalDialect("builtin");
+
+    RewritePatternSet patterns;
+    populateFuncToLLVMConversionPatterns(patterns, *typeConverter);
+    populateArithToLLVMConversionPatterns(patterns, *typeConverter);
+    populateCFToLLVMConversionPatterns(patterns, *typeConverter);
+
+    if (failed(applyFullConversion(module->getOperation(), target,
+                                   *typeConverter, patterns))) {
+      std::cerr << "Error: Func to LLVM conversion failed\n";
       return 1;
     }
   }

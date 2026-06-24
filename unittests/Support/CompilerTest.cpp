@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "mini_mlir/Support/Compiler.h"
+#include "mini_mlir/Support/TypeID.h"
 
 using namespace mini_mlir;
 
@@ -75,6 +76,17 @@ TEST(CompilerTest, TypeInfo) {
   EXPECT_NE(intInfo, floatInfo);
   EXPECT_NE(intInfo.getId(), nullptr);
   EXPECT_NE(floatInfo.getId(), nullptr);
+}
+
+TEST(CompilerTest, TypeID) {
+  TypeID intID = TypeID::get<int>();
+  TypeID anotherIntID = TypeID::get<int>();
+  TypeID floatID = TypeID::get<float>();
+
+  EXPECT_TRUE(intID);
+  EXPECT_EQ(intID, anotherIntID);
+  EXPECT_NE(intID, floatID);
+  EXPECT_NE(intID.getAsOpaquePointer(), nullptr);
 }
 
 //===----------------------------------------------------------------------===//

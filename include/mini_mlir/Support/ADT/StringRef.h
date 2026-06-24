@@ -264,10 +264,10 @@ public:
 
   constexpr bool operator==(StringRef other) const { return equals(other); }
   constexpr bool operator!=(StringRef other) const { return !equals(other); }
-  constexpr bool operator<(StringRef other) const { return compare(other) < 0; }
-  constexpr bool operator<=(StringRef other) const { return compare(other) <= 0; }
-  constexpr bool operator>(StringRef other) const { return compare(other) > 0; }
-  constexpr bool operator>=(StringRef other) const { return compare(other) >= 0; }
+  bool operator<(StringRef other) const { return compare(other) < 0; }
+  bool operator<=(StringRef other) const { return compare(other) <= 0; }
+  bool operator>(StringRef other) const { return compare(other) > 0; }
+  bool operator>=(StringRef other) const { return compare(other) >= 0; }
 
   // Comparison with std::string
   friend bool operator==(const std::string& lhs, StringRef rhs) { return StringRef(lhs).equals(rhs); }

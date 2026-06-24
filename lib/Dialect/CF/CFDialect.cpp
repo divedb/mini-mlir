@@ -22,7 +22,7 @@ namespace mini_mlir {
 //===----------------------------------------------------------------------===//
 
 CFDialect::CFDialect(MLIRContext* context)
-    : Dialect(getDialectNamespace(), context) {
+    : Dialect(getDialectNamespace(), context, TypeID::get<CFDialect>()) {
   // Register operations
   // In a full implementation, we would register ops here
 }
@@ -69,9 +69,10 @@ void CFDialect::printOperation(Operation* op, raw_ostream& os) const {
   // Handle specific operations
   if (opName == "br") {
     // cf.br ^dest(%args...)
-    os << " ^";
-    // In a full implementation, we would print the destination block
-    os << "dest";
+    if (op->getNumSuccessors() > 0) {
+      Block* dest = op->getSuccessor(0);
+      os << " ^" << dest->getLabel();
+    }
     if (op->getNumOperands() > 0) {
       os << "(";
       for (unsigned i = 0; i < op->getNumOperands(); ++i) {
@@ -87,10 +88,38 @@ void CFDialect::printOperation(Operation* op, raw_ostream& os) const {
       op->getOperand(0).print(os);
       os << ", ";
     }
-    os << "^true";
+    if (op->getNumSuccessors() > 0) {
+      Block* trueDest = op->getSuccessor(0);
+      os << "^" << trueDest->getLabel();
+    }
     // Print true branch operands
-    os << ", ^false";
+    unsigned numTrue = 0;
+    Attribute attr = op->getAttribute("num_true_operands");
+    if (auto intAttr = attr.dyn_cast<IntegerAttr>())
+      numTrue = static_cast<unsigned>(intAttr.getValue());
+    if (numTrue > 0) {
+      os << "(";
+      for (unsigned i = 0; i < numTrue; ++i) {
+        if (i > 0) os << ", ";
+        op->getOperand(1 + i).print(os);
+      }
+      os << ")";
+    }
+    os << ", ";
+    if (op->getNumSuccessors() > 1) {
+      Block* falseDest = op->getSuccessor(1);
+      os << "^" << falseDest->getLabel();
+    }
     // Print false branch operands
+    unsigned numFalse = op->getNumOperands() - 1 - numTrue;
+    if (numFalse > 0) {
+      os << "(";
+      for (unsigned i = 0; i < numFalse; ++i) {
+        if (i > 0) os << ", ";
+        op->getOperand(1 + numTrue + i).print(os);
+      }
+      os << ")";
+    }
   } else if (opName == "switch") {
     // cf.switch %flag : i32, [
     //   default: ^default(%args...)
@@ -99,7 +128,60 @@ void CFDialect::printOperation(Operation* op, raw_ostream& os) const {
     if (op->getNumOperands() > 0) {
       os << " ";
       op->getOperand(0).print(os);
+      os << ", [";
     }
+    // Print default dest
+    unsigned offset = 1; // after flag
+    if (op->getNumSuccessors() > 0) {
+      unsigned numDefaultOps = 0;
+      Attribute dOps = op->getAttribute("default_num_operands");
+      if (auto intAttr = dOps.dyn_cast<IntegerAttr>())
+        numDefaultOps = static_cast<unsigned>(intAttr.getValue());
+      os << "\n    default: ^" << op->getSuccessor(0)->getLabel();
+      if (numDefaultOps > 0) {
+        os << "(";
+        for (unsigned i = 0; i < numDefaultOps; ++i) {
+          if (i > 0) os << ", ";
+          op->getOperand(offset + i).print(os);
+        }
+        os << ")";
+      }
+      offset += numDefaultOps;
+    }
+    // Print cases
+    Attribute caseValsAttr = op->getAttribute("caseValues");
+    Attribute caseOpsAttr = op->getAttribute("case_num_operands");
+    unsigned numCases = 0;
+    if (auto arr = caseValsAttr.dyn_cast<ArrayAttr>())
+      numCases = arr.size();
+    std::vector<unsigned> caseNumOps;
+    if (auto arr = caseOpsAttr.dyn_cast<ArrayAttr>()) {
+      for (unsigned i = 0; i < arr.size(); ++i) {
+        if (auto intAttr = arr.getValue(i).dyn_cast<IntegerAttr>())
+          caseNumOps.push_back(static_cast<unsigned>(intAttr.getValue()));
+        else
+          caseNumOps.push_back(0);
+      }
+    }
+    for (unsigned i = 0; i < numCases; ++i) {
+      int64_t caseVal = 0;
+      if (auto arr = caseValsAttr.dyn_cast<ArrayAttr>()) {
+        if (auto intAttr = arr.getValue(i).dyn_cast<IntegerAttr>())
+          caseVal = intAttr.getValue();
+      }
+      os << "\n    " << caseVal << ": ^" << op->getSuccessor(1 + i)->getLabel();
+      unsigned numOps = (i < caseNumOps.size()) ? caseNumOps[i] : 0;
+      if (numOps > 0) {
+        os << "(";
+        for (unsigned j = 0; j < numOps; ++j) {
+          if (j > 0) os << ", ";
+          op->getOperand(offset + j).print(os);
+        }
+        os << ")";
+      }
+      offset += numOps;
+    }
+    os << "\n  ]";
   } else if (opName == "assert") {
     // cf.assert %cond, "message"
     if (op->getNumOperands() > 0) {
@@ -268,12 +350,28 @@ Operation* SwitchOp::create(MLIRContext* ctx, Value flag,
 
   auto* op = Operation::create(ctx, getOperationName(), allOperands, {});
 
+  // Wire successors: default first, then cases
+  if (defaultDest) op->addSuccessor(defaultDest);
+  for (Block* dest : caseDests) {
+    if (dest) op->addSuccessor(dest);
+  }
+
   // Store case values as an array attribute
   SmallVector<Attribute, 8> caseAttrs;
   for (int64_t val : caseValues) {
     caseAttrs.push_back(IntegerAttr::get(ctx, IntegerType::getI64(ctx), val));
   }
   op->setAttribute("caseValues", ArrayAttr::get(ctx, caseAttrs));
+
+  // Store operand counts for default and each case
+  op->setAttribute("default_num_operands",
+    IntegerAttr::get(ctx, IntegerType::getI32(ctx), defaultOperands.size()));
+  SmallVector<Attribute, 8> caseNumOpsAttrs;
+  for (auto& ops : caseOperands) {
+    caseNumOpsAttrs.push_back(
+      IntegerAttr::get(ctx, IntegerType::getI32(ctx), ops.size()));
+  }
+  op->setAttribute("case_num_operands", ArrayAttr::get(ctx, caseNumOpsAttrs));
 
   return op;
 }
@@ -283,11 +381,16 @@ Value SwitchOp::getFlag() const {
 }
 
 Block* SwitchOp::getDefaultDest() const {
-  return nullptr;
+  if (operation_->getNumSuccessors() == 0) return nullptr;
+  return operation_->getSuccessor(0);
 }
 
 ArrayRef<Value> SwitchOp::getDefaultDestOperands() const {
-  return {};
+  unsigned numDefaultOps = 0;
+  Attribute attr = operation_->getAttribute("default_num_operands");
+  if (auto intAttr = attr.dyn_cast<IntegerAttr>())
+    numDefaultOps = static_cast<unsigned>(intAttr.getValue());
+  return operation_->getOperands().drop_front().take_front(numDefaultOps);
 }
 
 unsigned SwitchOp::getNumCases() const {
@@ -311,10 +414,32 @@ int64_t SwitchOp::getCaseValue(unsigned i) const {
 }
 
 Block* SwitchOp::getCaseDest(unsigned i) const {
-  return nullptr;
+  // successors: [0] = default, [1+i] = case i
+  if (1 + i >= operation_->getNumSuccessors()) return nullptr;
+  return operation_->getSuccessor(1 + i);
 }
 
 ArrayRef<Value> SwitchOp::getCaseDestOperands(unsigned i) const {
+  // Compute operand offset to this case's operands
+  unsigned offset = 1; // flag operand
+  unsigned numDefaultOps = 0;
+  Attribute defAttr = operation_->getAttribute("default_num_operands");
+  if (auto intAttr = defAttr.dyn_cast<IntegerAttr>())
+    numDefaultOps = static_cast<unsigned>(intAttr.getValue());
+  offset += numDefaultOps;
+
+  Attribute caseOpsAttr = operation_->getAttribute("case_num_operands");
+  if (auto arr = caseOpsAttr.dyn_cast<ArrayAttr>()) {
+    for (unsigned j = 0; j < i && j < arr.size(); ++j) {
+      if (auto intAttr = arr.getValue(j).dyn_cast<IntegerAttr>())
+        offset += static_cast<unsigned>(intAttr.getValue());
+    }
+    if (i < arr.size()) {
+      if (auto intAttr = arr.getValue(i).dyn_cast<IntegerAttr>())
+        return operation_->getOperands().drop_front(offset).take_front(
+          static_cast<unsigned>(intAttr.getValue()));
+    }
+  }
   return {};
 }
 

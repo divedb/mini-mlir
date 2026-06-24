@@ -287,10 +287,11 @@ private:
 inline constexpr LogicalResult success() { return LogicalResult::success(); }
 inline constexpr LogicalResult failure() { return LogicalResult::failure(); }
 
-/// Combine logical results - returns failure if any failed
-inline constexpr LogicalResult failed(LogicalResult result) {
-  return result.failed() ? success() : failure();
-}
+/// Check if a logical result is success
+inline constexpr bool succeeded(LogicalResult result) { return result.succeeded(); }
+
+/// Check if a logical result is failure
+inline constexpr bool failed(LogicalResult result) { return result.failed(); }
 
 //===----------------------------------------------------------------------===//
 // Helper Macros

@@ -79,13 +79,15 @@ Operation::~Operation() {
 void Operation::setOperand(unsigned i, Value value) {
   Value oldValue = operands_.get(i);
   if (oldValue.isValid()) {
-    // Remove use from old value
-    // oldValue.getStorage()->uses.removeUse(this, i);
+    const_cast<ValueStorageBase*>(
+      static_cast<const ValueStorageBase*>(oldValue.getAsOpaquePointer())
+    )->uses.removeUse(this, i);
   }
   operands_.set(i, value);
   if (value.isValid()) {
-    // Add use to new value
-    // value.getStorage()->uses.addUse(this, i);
+    const_cast<ValueStorageBase*>(
+      static_cast<const ValueStorageBase*>(value.getAsOpaquePointer())
+    )->uses.addUse(this, i);
   }
 }
 

@@ -12,8 +12,12 @@
 #include "mini_mlir/Support/Platform.h"
 #include "mini_mlir/IR/Region.h"
 #include "mini_mlir/IR/Operation.h"
+#include "mini_mlir/IR/Attribute.h"
+#include "mini_mlir/IR/Type.h"
 
 #include <memory>
+#include <string>
+#include <unordered_map>
 
 namespace mini_mlir {
 
@@ -51,8 +55,8 @@ public:
   [[nodiscard]] MLIRContext* getContext() const { return context_; }
 
   /// Get the module's region.
-  [[nodiscard]] Region& getBody() { return body_; }
-  [[nodiscard]] const Region& getBody() const { return body_; }
+  [[nodiscard]] Region& getBody() { return moduleOp_->getRegion(0); }
+  [[nodiscard]] const Region& getBody() const { return moduleOp_->getRegion(0); }
 
   /// Get the module's entry block (creates one if needed).
   [[nodiscard]] Block* getEntryBlock();
@@ -67,10 +71,27 @@ public:
   void print(raw_ostream& os) const;
   void dump() const;
 
+  /// Attribute aliases (for printer round-trip).
+  void setAttributeAliases(const std::unordered_map<std::string, Attribute>& aliases) {
+    attributeAliases_ = aliases;
+  }
+  [[nodiscard]] const std::unordered_map<std::string, Attribute>& getAttributeAliases() const {
+    return attributeAliases_;
+  }
+
+  /// Type aliases (for printer round-trip).
+  void setTypeAliases(const std::unordered_map<std::string, Type>& aliases) {
+    typeAliases_ = aliases;
+  }
+  [[nodiscard]] const std::unordered_map<std::string, Type>& getTypeAliases() const {
+    return typeAliases_;
+  }
+
 private:
   MLIRContext* context_;
-  Region body_;
   Operation* moduleOp_ = nullptr;
+  std::unordered_map<std::string, Attribute> attributeAliases_;
+  std::unordered_map<std::string, Type> typeAliases_;
 };
 
 //===----------------------------------------------------------------------===//

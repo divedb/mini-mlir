@@ -60,6 +60,9 @@ public:
   /// Print an attribute.
   void printAttribute(Attribute attr);
 
+  /// Print alias definitions for a module.
+  void printAliasDefs(Module* module);
+
 private:
   /// Print indentation.
   void printIndent();

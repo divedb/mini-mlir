@@ -233,6 +233,24 @@ TypeStorageBase* MLIRContext::getMemRefTypeStorage(ArrayRef<int64_t> shape, Type
   return storage;
 }
 
+TypeStorageBase* MLIRContext::getLLVMPointerTypeStorage(Type elementType) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const void* key = elementType.isValid()
+                        ? elementType.getAsOpaquePointer()
+                        : reinterpret_cast<const void*>(static_cast<uintptr_t>(1));
+
+  auto it = llvmPointerTypes_.find(key);
+  if (it != llvmPointerTypes_.end()) {
+    return it->second;
+  }
+
+  void* raw = allocator_.allocate(sizeof(LLVMPointerTypeStorage),
+                                   alignof(LLVMPointerTypeStorage));
+  auto* storage = new (raw) LLVMPointerTypeStorage(elementType);
+  llvmPointerTypes_[key] = storage;
+  return storage;
+}
+
 //===----------------------------------------------------------------------===//
 // Helper Functions for Attribute Hashing
 //===----------------------------------------------------------------------===//

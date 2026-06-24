@@ -25,6 +25,12 @@ public:
 
   static StringRef getDialectNamespace() { return "builtin"; }
 
+  /// Parse an operation in this dialect.
+  Operation* parseOperation(StringRef name,
+                            ArrayRef<Value> operands,
+                            ArrayRef<Type> resultTypes,
+                            ArrayRef<NamedAttribute> attributes) override;
+
   /// Print an operation in this dialect.
   void printOperation(Operation* op, raw_ostream& os) const override;
 
@@ -57,6 +63,9 @@ public:
 
   static constexpr StringRef getOperationName() { return "builtin.module"; }
 
+  /// Create a module operation.
+  static Operation* create(MLIRContext* ctx);
+
 private:
   Operation* operation_;
 };
@@ -86,6 +95,9 @@ public:
 
   static constexpr StringRef getOperationName() { return "builtin.func"; }
 
+  /// Create a function operation.
+  static Operation* create(MLIRContext* ctx, StringRef name, FunctionType type);
+
 private:
   Operation* operation_;
 };
@@ -102,6 +114,9 @@ public:
   [[nodiscard]] ArrayRef<Value> getOperands() const;
 
   static constexpr StringRef getOperationName() { return "builtin.return"; }
+
+  /// Create a return operation.
+  static Operation* create(MLIRContext* ctx, ArrayRef<Value> operands = {});
 
 private:
   Operation* operation_;

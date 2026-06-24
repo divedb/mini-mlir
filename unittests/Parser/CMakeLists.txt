@@ -11,6 +11,12 @@ target_link_libraries(ParserTests PRIVATE
   MiniMLIRIR
   MiniMLIRSupport
   MiniMLIRFuncDialect
+  MiniMLIRCFDialect
+  MiniMLIRLLVMDialect
+  MiniMLIRArithDialect
+  MiniMLIRVectorDialect
+  MiniMLIRSCFDialect
+  MiniMLIRBuiltinDialect
   gtest
   gtest_main
 )

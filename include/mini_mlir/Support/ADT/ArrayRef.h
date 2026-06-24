@@ -72,8 +72,15 @@ public:
       : data_(vec.data()), length_(vec.size()) {}
 
   /// Construct an ArrayRef from an initializer list.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winit-list-lifetime"
+#endif
   constexpr ArrayRef(std::initializer_list<T> il)
       : data_(il.begin()), length_(il.size()) {}
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
   /// Construct an ArrayRef from a SmallVector.
   /// This is defined as a template to avoid including SmallVector.h here.

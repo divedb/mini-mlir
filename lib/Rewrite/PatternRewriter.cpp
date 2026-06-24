@@ -54,10 +54,33 @@ void RewriterBase::eraseBlock(Block* block) {
 void RewriterBase::replaceOp(Operation* op, Operation* newOp) {
   if (!op || !newOp) return;
 
-  // Replace all uses of results
-  unsigned numResults = std::min(op->getNumResults(), newOp->getNumResults());
-  for (unsigned i = 0; i < numResults; ++i) {
-    replaceAllUsesWith(op->getResult(i), newOp->getResult(i));
+  // Insert the new op before the old op in the parent block
+  if (Block* block = op->getParentBlock()) {
+    block->insert(op, newOp);
+  }
+
+  // Manually replace uses of old results with new results in the parent block
+  // This works without use tracking by scanning all operands in the block
+  if (Block* block = newOp->getParentBlock()) {
+    unsigned numResults = std::min(op->getNumResults(), newOp->getNumResults());
+    for (unsigned i = 0; i < numResults; ++i) {
+      Value oldVal = op->getResult(i);
+      Value newVal = newOp->getResult(i);
+      // Scan all operations in the block (after the new op) for uses
+      bool foundSelf = false;
+      for (auto& opPtr : block->getOperations()) {
+        Operation* current = opPtr.get();
+        if (current == newOp && !foundSelf) {
+          foundSelf = true;
+          continue; // skip the new op itself (it might reference old values)
+        }
+        for (unsigned j = 0; j < current->getNumOperands(); ++j) {
+          if (current->getOperand(j) == oldVal) {
+            current->setOperand(j, newVal);
+          }
+        }
+      }
+    }
   }
 
   // Erase the old operation

@@ -177,12 +177,17 @@ public:
   /// Emit an error at the given location.
   void emitError(SMLoc loc, const std::string& message);
 
+  [[nodiscard]] bool hasError() const { return hadError_; }
+
 private:
   /// Skip whitespace and comments.
   void skipWhitespace();
 
   /// Skip a line comment.
   void skipComment();
+
+  /// Skip an MLIR file metadata block: {-# ... #-}.
+  void skipFileMetadata(const char* metadataStart);
 
   /// Lex a number (integer or float).
   Token lexNumber(const char* tokStart);
@@ -211,6 +216,7 @@ private:
   MLIRContext* context_;
   SourceMgr srcMgr_;
   unsigned bufferId_ = 0;
+  bool hadError_ = false;
 };
 
 } // namespace mini_mlir
